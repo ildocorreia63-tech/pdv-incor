@@ -57,6 +57,13 @@
       "when": 1793799720502,
       "tag": "0007_ensure_operator_cash_isolation",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796149275043,
+      "tag": "0008_harden_sale_item_fn_and_zones",
+      "breakpoints": true
     }
   ]
 }
