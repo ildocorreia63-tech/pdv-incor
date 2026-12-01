@@ -64,6 +64,13 @@
       "when": 1796149275043,
       "tag": "0008_harden_sale_item_fn_and_zones",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796150171006,
+      "tag": "0009_store_settings_per_store_admin",
+      "breakpoints": true
     }
   ]
 }

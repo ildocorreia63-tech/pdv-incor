@@ -222,7 +222,7 @@ export default function Admin() {
       supabase.from("products").select("*").order("name"),
       supabase.from("categories").select("*").order("sort_order"),
       supabase.from("delivery_zones").select("*").order("sort_order"),
-      supabase.from("store_settings").select("*").maybeSingle(),
+      supabase.from("store_settings").select("*").eq("store_id", store?.id ?? "").maybeSingle(),
     ]);
     setProducts((p ?? []).map((x) => ({ ...x, price: Number(x.price) })));
     setCats((c ?? []) as Category[]);
@@ -260,7 +260,7 @@ export default function Admin() {
     }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { if (store?.id) load(); }, [store?.id]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -388,7 +388,7 @@ export default function Admin() {
   };
 
   const saveSettings = async () => {
-    if (!settingsId) return;
+    if (!settingsId) return toast.error("Configurações da loja não encontradas. Recarregue a página.");
     // Se o modo é KM, valida e limpa cache de geocoding quando o endereço muda
     let clearLatLng: Record<string, null> = {};
     if (deliveryMode === "km") {
@@ -409,7 +409,7 @@ export default function Admin() {
       }))
       .sort((a, b) => a.max_km - b.max_km);
 
-    const { error } = await supabase.from("store_settings").update({
+    const { data: saved, error } = await supabase.from("store_settings").update({
       store_name: storeName.trim() || "Minha Loja",
       whatsapp_number: (whatsapp ?? "").replace(/\D/g, "") || null,
       welcome_message: welcome.trim() || null,
@@ -431,8 +431,9 @@ export default function Admin() {
       show_whatsapp_link: showWhatsappLink,
       show_login_button: showLoginButton,
       ...clearLatLng,
-    } as any).eq("id", settingsId);
+    } as any).eq("id", settingsId).select("id");
     if (error) return toast.error(error.message);
+    if (!saved?.length) return toast.error("Sem permissão para salvar as configurações desta loja.");
     toast.success("Configurações salvas");
   };
 
