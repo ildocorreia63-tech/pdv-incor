@@ -1,0 +1,2 @@
+DROP POLICY IF EXISTS "Categories public read" ON public.categories;
+CREATE POLICY "Categories public read" ON public.categories FOR SELECT TO anon, authenticated USING (store_id = public.current_store_id());

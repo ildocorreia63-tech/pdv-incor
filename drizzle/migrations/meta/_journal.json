@@ -71,6 +71,13 @@
       "when": 1796150171006,
       "tag": "0009_store_settings_per_store_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796150512155,
+      "tag": "0010_categories_public_read_per_store",
+      "breakpoints": true
     }
   ]
 }

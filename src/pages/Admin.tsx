@@ -17,6 +17,7 @@ import { LockBadge } from "@/components/PlanGate";
 import { toast } from "sonner";
 import { BusinessHours, DEFAULT_HOURS, WEEKDAYS } from "@/lib/businessHours";
 import { cn } from "@/lib/utils";
+import { AiDescriptionHelper } from "@/components/products/AiDescriptionHelper";
 import { validateImageFile, resizeImage } from "@/lib/imageUtils";
 
 import { DndContext, closestCenter, PointerSensor, TouchSensor, useSensor, useSensors, DragEndEvent } from "@dnd-kit/core";
@@ -667,7 +668,10 @@ export default function Admin() {
               </div>
             </div>
             <div><Label>Nome</Label><Input value={name} onChange={(e) => setName(e.target.value)} /></div>
-            <div><Label>Descrição</Label><Textarea rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} /></div>
+            {(store?.memberRole === "owner" || store?.memberRole === "admin") && (
+              <AiDescriptionHelper storeId={store?.id} productName={name} onGenerated={setDesc} />
+            )}
+            <div><Label>Descrição</Label><Textarea rows={3} value={desc} onChange={(e) => setDesc(e.target.value)} /></div>
             <div className="grid grid-cols-2 gap-2">
               <div><Label>Preço</Label><Input type="number" step="0.01" value={price || ""} onChange={(e) => setPrice(Number(e.target.value) || 0)} /></div>
               <div>
