@@ -323,7 +323,8 @@ export default function Admin() {
     }
   };
 
-  const save = async () => {
+  /** Salva o produto; com `andNew`, mantém a janela aberta e limpa o formulário (mantendo a categoria). */
+  const save = async (andNew = false) => {
     if (!name.trim() || price < 0) return toast.error("Preencha nome e preço");
     const payload = {
       name: name.trim(),
@@ -337,8 +338,14 @@ export default function Admin() {
       ? await supabase.from("products").update(payload).eq("id", editing.id)
       : await supabase.from("products").insert(payload);
     if (error) return toast.error(error.message);
-    setOpen(false);
     load();
+    if (andNew) {
+      setEditing(null);
+      setName(""); setDesc(""); setPrice(0); setActive(true); setImageUrl(null);
+      toast.success("Salvo! Cadastre o próximo produto.");
+      return;
+    }
+    setOpen(false);
     toast.success("Salvo!");
   };
 
@@ -686,7 +693,14 @@ export default function Admin() {
               <Label htmlFor="active">Produto ativo</Label>
               <Switch id="active" checked={active} onCheckedChange={setActive} />
             </div>
-            <Button className="w-full" onClick={save} disabled={uploading}>Salvar</Button>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button className="w-full" onClick={() => save()} disabled={uploading}>Salvar</Button>
+              {!editing && (
+                <Button variant="outline" className="w-full" onClick={() => save(true)} disabled={uploading}>
+                  Salvar e cadastrar novo
+                </Button>
+              )}
+            </div>
           </div>
         </DialogContent>
       </Dialog>
