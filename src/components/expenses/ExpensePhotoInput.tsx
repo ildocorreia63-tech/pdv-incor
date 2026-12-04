@@ -25,7 +25,7 @@ export function ExpensePhotoInput({ storeId, categories, onResult, onBusyChange,
       return readExpensePhoto(file, storeId, categories, controller.signal);
     },
     retry: false,
-    onSuccess: onResult,
+    onSuccess: (result) => onResult(result),
     onError: (failure) => { if (!abort.current?.signal.aborted) setError(failure.message); },
     onSettled: () => onBusyChange(false),
   });

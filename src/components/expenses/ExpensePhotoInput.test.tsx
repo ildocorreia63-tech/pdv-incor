@@ -13,7 +13,8 @@ describe("revisão da nota antes de salvar", () => {
     const onResult = vi.fn(); const onBusyChange = vi.fn();
     render(<QueryClientProvider client={new QueryClient()}><ExpensePhotoInput storeId="loja-teste" categories={["Insumos"]} onResult={onResult} onBusyChange={onBusyChange} /></QueryClientProvider>);
     fireEvent.change(screen.getByLabelText("Enviar foto da nota"), { target: { files: [new File(["photo"], "nota.jpg", { type: "image/jpeg" })] } });
-    await waitFor(() => expect(onResult).toHaveBeenCalledWith(result, expect.anything(), expect.anything(), expect.anything()));
+    await waitFor(() => expect(onResult).toHaveBeenCalledWith(result));
+    expect(onResult).toHaveBeenCalledTimes(1);
     expect(readPhoto).toHaveBeenCalledTimes(1);
     expect(onBusyChange).toHaveBeenCalledWith(false);
   });
