@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { supabase } from "@/integrations/supabase/client";
 import { Card } from "@/components/ui/card";
@@ -77,7 +77,7 @@ export default function PedidosOnline() {
       .select("*")
       .order("created_at", { ascending: false })
       .limit(500);
-    const ords = (data ?? []).map((o: any) => ({
+    const ords = (data ?? []).map((o) => ({
       ...o,
       delivery_fee: Number(o.delivery_fee),
       subtotal: Number(o.subtotal),
@@ -90,7 +90,7 @@ export default function PedidosOnline() {
         .select("*")
         .in("online_order_id", ords.map((o) => o.id));
       const byOrder = new Map<string, OrderItem[]>();
-      (items ?? []).forEach((i: any) => {
+      (items ?? []).forEach((i) => {
         const arr = byOrder.get(i.online_order_id) ?? [];
         arr.push({ ...i, unit_price: Number(i.unit_price), quantity: Number(i.quantity), subtotal: Number(i.subtotal) });
         byOrder.set(i.online_order_id, arr);
@@ -113,7 +113,7 @@ export default function PedidosOnline() {
     return () => { supabase.removeChannel(channel); };
   }, []);
 
-  const loadPdvSales = async (startIso: string, endIso: string) => {
+  const loadPdvSales = useCallback(async (startIso: string, endIso: string) => {
     const { data: sales } = await supabase
       .from("sales")
       .select("id, created_at, total, paid_amount, status, notes")
@@ -122,23 +122,23 @@ export default function PedidosOnline() {
       .neq("status", "cancelled")
       .order("created_at", { ascending: false })
       .limit(500);
-    const filtered = (sales ?? []).filter((s: any) => !(s.notes ?? "").startsWith("Pedido online"));
+    const filtered = (sales ?? []).filter((s) => !(s.notes ?? "").startsWith("Pedido online"));
     if (filtered.length === 0) { setPdvSales([]); return; }
     const { data: items } = await supabase
       .from("sale_items")
       .select("sale_id, product_name, quantity, subtotal")
-      .in("sale_id", filtered.map((s: any) => s.id));
+      .in("sale_id", filtered.map((s) => s.id));
     const byId = new Map<string, PdvSale["items"]>();
-    (items ?? []).forEach((it: any) => {
+    (items ?? []).forEach((it) => {
       const arr = byId.get(it.sale_id) ?? [];
       arr.push({ product_name: it.product_name, quantity: Number(it.quantity), subtotal: Number(it.subtotal) });
       byId.set(it.sale_id, arr);
     });
-    setPdvSales(filtered.map((s: any) => ({
+    setPdvSales(filtered.map((s) => ({
       ...s, total: Number(s.total), paid_amount: Number(s.paid_amount),
       items: byId.get(s.id) ?? [],
     })));
-  };
+  }, []);
 
   const cleanStuck = async () => {
     const stuck = orders.filter((o) =>
@@ -210,8 +210,8 @@ export default function PedidosOnline() {
 
       toast.success(`Pedido #${o.order_number} aceito — venda criada no PDV`);
       load();
-    } catch (err: any) {
-      toast.error(err.message ?? "Erro ao aceitar pedido");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Erro ao aceitar pedido");
     }
   };
 
@@ -256,7 +256,7 @@ export default function PedidosOnline() {
       const endIso = new Date(Math.min(endMs, Date.now() + 86400000)).toISOString();
       loadPdvSales(startIso, endIso);
     }
-  }, [source, startMs, endMs]);
+  }, [source, startMs, endMs, loadPdvSales]);
 
 
   const inPeriod = (o: Order) => {

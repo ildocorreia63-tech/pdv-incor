@@ -186,7 +186,13 @@ async function asaasRequest(url: string, apiKey: string, init: RequestInit = {})
     },
   });
   const text = await response.text();
-  let data: any = {};
+  type AsaasResponseBody = {
+    errors?: { description?: string }[];
+    error?: string;
+    raw?: string;
+    [key: string]: unknown;
+  };
+  let data: AsaasResponseBody = {};
   try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text.slice(0, 500) }; }
   if (!response.ok) {
     const error = new Error(data?.errors?.[0]?.description || data?.error || `Asaas respondeu HTTP ${response.status}`) as Error & { status?: number; details?: unknown };

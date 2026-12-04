@@ -134,7 +134,7 @@ export default function Relatorios() {
     lines.push("Despesas por categoria");
     lines.push("Categoria;Subcategoria;Lançamentos;Total;% do período");
     data.byCategory.forEach((c) => {
-      const [parent, ...rest] = c.category.split(/\s*[\/>]\s*/);
+      const [parent, ...rest] = c.category.split(/\s*[/>]\s*/);
       const sub = rest.join(" / ");
       lines.push(`${parent};${sub};${c.count};${c.total.toFixed(2)};${c.pct.toFixed(1)}%`);
     });
@@ -306,7 +306,7 @@ export default function Relatorios() {
             {(() => {
               const groups = new Map<string, { total: number; count: number; pct: number; subs: { name: string; total: number; count: number; pct: number }[] }>();
               data.byCategory.forEach((c) => {
-                const parts = c.category.split(/\s*[\/>]\s*/);
+                const parts = c.category.split(/\s*[/>]\s*/);
                 const parent = parts[0];
                 const sub = parts.slice(1).join(" / ");
                 const g = groups.get(parent) ?? { total: 0, count: 0, pct: 0, subs: [] };

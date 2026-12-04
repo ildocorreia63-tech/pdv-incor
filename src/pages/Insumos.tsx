@@ -13,6 +13,9 @@ import { toast } from "sonner";
 import { formatBRL, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
+import type { Database } from "@/integrations/supabase/types";
+
+type IngredientUpdate = Database["public"]["Tables"]["ingredients"]["Update"];
 
 const UNITS = ["un", "kg", "g", "L", "ml"];
 const MOV_LABEL: Record<string, string> = {
@@ -54,15 +57,15 @@ export default function Insumos() {
 
   const load = async () => {
     const [{ data: ing }, { data: prod }, { data: rec }, { data: mov }] = await Promise.all([
-      supabase.from("ingredients" as any).select("*").order("name"),
+      supabase.from("ingredients").select("*").order("name"),
       supabase.from("products").select("id,name,price").eq("active", true).order("name"),
-      supabase.from("product_recipes" as any).select("*"),
-      supabase.from("ingredient_movements" as any).select("*").order("created_at", { ascending: false }).limit(200),
+      supabase.from("product_recipes").select("*"),
+      supabase.from("ingredient_movements").select("*").order("created_at", { ascending: false }).limit(200),
     ]);
-    setIngredients(((ing as any[]) ?? []).map((x) => ({ ...x, cost_per_unit: Number(x.cost_per_unit), stock_quantity: Number(x.stock_quantity), min_stock: Number(x.min_stock) })));
+    setIngredients((ing ?? []).map((x) => ({ ...x, cost_per_unit: Number(x.cost_per_unit), stock_quantity: Number(x.stock_quantity), min_stock: Number(x.min_stock) })));
     setProducts((prod ?? []).map((x) => ({ ...x, price: Number(x.price) })));
-    setRecipes(((rec as any[]) ?? []).map((x) => ({ ...x, quantity: Number(x.quantity) })));
-    setMovements(((mov as any[]) ?? []).map((x) => ({ ...x, quantity: Number(x.quantity), unit_cost: x.unit_cost == null ? null : Number(x.unit_cost) })));
+    setRecipes((rec ?? []).map((x) => ({ ...x, quantity: Number(x.quantity) })));
+    setMovements((mov ?? []).map((x) => ({ ...x, quantity: Number(x.quantity), unit_cost: x.unit_cost == null ? null : Number(x.unit_cost) })));
   };
 
   useEffect(() => {
@@ -101,8 +104,8 @@ export default function Insumos() {
     const payload = { name: fName.trim(), unit: fUnit, cost_per_unit: fCost, stock_quantity: fStock, min_stock: fMin };
     const isQuantityChanged = editing && editing.stock_quantity !== fStock;
     const { error } = editing
-      ? await supabase.from("ingredients" as any).update(payload).eq("id", editing.id)
-      : await supabase.from("ingredients" as any).insert(payload);
+      ? await supabase.from("ingredients").update(payload).eq("id", editing.id)
+      : await supabase.from("ingredients").insert(payload);
     if (error) return toast.error(error.message);
     if (editing && isQuantityChanged) {
       toast.success(`Quantidade atualizada para ${fStock.toLocaleString("pt-BR")} ${fUnit}`);
@@ -114,7 +117,7 @@ export default function Insumos() {
   };
   const removeIng = async (i: Ingredient) => {
     if (!confirm(`Excluir insumo "${i.name}"?`)) return;
-    const { error } = await supabase.from("ingredients" as any).delete().eq("id", i.id);
+    const { error } = await supabase.from("ingredients").delete().eq("id", i.id);
     if (error) return toast.error(error.message);
     toast.success("Excluído");
     load();
@@ -141,7 +144,7 @@ export default function Insumos() {
     // purchase = +, waste = -, adjustment = signed by sign of qty input (positive=in)
     let signed = adjQty;
     if (adjType === "waste") signed = -adjQty;
-    const { error: mErr } = await supabase.from("ingredient_movements" as any).insert({
+    const { error: mErr } = await supabase.from("ingredient_movements").insert({
       ingredient_id: adjIng.id,
       type: adjType,
       quantity: signed,
@@ -152,9 +155,9 @@ export default function Insumos() {
     if (mErr) return toast.error(mErr.message);
 
     const newStock = adjIng.stock_quantity + signed;
-    const update: any = { stock_quantity: newStock };
+    const update: IngredientUpdate = { stock_quantity: newStock };
     if (adjType === "purchase" && adjCost > 0) update.cost_per_unit = adjCost;
-    const { error: uErr } = await supabase.from("ingredients" as any).update(update).eq("id", adjIng.id);
+    const { error: uErr } = await supabase.from("ingredients").update(update).eq("id", adjIng.id);
     if (uErr) return toast.error(uErr.message);
     toast.success(`Quantidade ajustada para ${newStock.toLocaleString("pt-BR")} ${adjIng.unit}`);
     setAdjOpen(false);
@@ -181,7 +184,7 @@ export default function Insumos() {
   const [recQty, setRecQty] = useState(0);
   const addRecipe = async () => {
     if (!selProduct || !recIng || recQty <= 0) return toast.error("Preencha o ingrediente e quantidade");
-    const { error } = await supabase.from("product_recipes" as any).upsert(
+    const { error } = await supabase.from("product_recipes").upsert(
       { product_id: selProduct, ingredient_id: recIng, quantity: recQty },
       { onConflict: "product_id,ingredient_id" },
     );
@@ -196,13 +199,13 @@ export default function Insumos() {
   };
   const updateRecipeQty = async (id: string, quantity: number) => {
     if (quantity <= 0) return;
-    const { error } = await supabase.from("product_recipes" as any).update({ quantity }).eq("id", id);
+    const { error } = await supabase.from("product_recipes").update({ quantity }).eq("id", id);
     if (error) return toast.error(error.message);
     toast.success(`Quantidade atualizada para ${quantity.toLocaleString("pt-BR")}`);
     load();
   };
   const removeRecipe = async (id: string) => {
-    const { error } = await supabase.from("product_recipes" as any).delete().eq("id", id);
+    const { error } = await supabase.from("product_recipes").delete().eq("id", id);
     if (error) return toast.error(error.message);
     toast.success("Ingrediente removido da ficha técnica");
     load();
@@ -463,7 +466,7 @@ export default function Insumos() {
           <div className="space-y-3">
             <div>
               <Label>Tipo</Label>
-              <Select value={adjType} onValueChange={(v: any) => setAdjType(v)}>
+              <Select value={adjType} onValueChange={(v: string) => setAdjType(v as "purchase" | "adjustment" | "waste")}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="purchase">Compra (entrada)</SelectItem>

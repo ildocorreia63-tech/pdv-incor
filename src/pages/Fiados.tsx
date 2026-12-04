@@ -55,8 +55,8 @@ export default function Fiados() {
         amount: Number(p.amount),
         status: p.status as "paid" | "pending",
       })),
-      customerName: (sale as any).customers?.name ?? null,
-      customerPhone: (sale as any).customers?.phone ?? null,
+      customerName: sale.customers?.name ?? null,
+      customerPhone: sale.customers?.phone ?? null,
       notes: sale.notes,
     });
     setOpenReceipt(true);

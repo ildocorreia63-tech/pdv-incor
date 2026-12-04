@@ -29,11 +29,11 @@ export default function ListaCompras() {
   useEffect(() => {
     (async () => {
       const { data } = await supabase
-        .from("ingredients" as any)
+        .from("ingredients")
         .select("*")
         .eq("active", true)
         .order("name");
-      const list = (data as any as Ingredient[]) || [];
+      const list = data ?? [];
       setItems(list);
       const initQty: Record<string, number> = {};
       list.forEach((i) => {
