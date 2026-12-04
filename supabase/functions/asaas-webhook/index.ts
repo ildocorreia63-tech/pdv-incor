@@ -6,8 +6,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, asaas-access-token",
 };
 
-// deno-lint-ignore no-explicit-any
-type ClientFactory = () => any;
+type ClientFactory = () => ReturnType<typeof createClient>;
 
 const defaultFactory: ClientFactory = () =>
   createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
