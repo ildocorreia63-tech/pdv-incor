@@ -39,7 +39,6 @@ export default function Acompanhar() {
   useEffect(() => {
     if (!orderId) return;
     let mounted = true;
-    let intervalId: ReturnType<typeof setInterval> | undefined;
 
     const load = async () => {
       const { data, error } = await supabase.rpc("get_online_order", { _id: orderId });
@@ -54,9 +53,9 @@ export default function Acompanhar() {
 
     load();
     // Polling seguro (substitui realtime, que exigia SELECT público na tabela)
-    intervalId = setInterval(load, 5000);
+    const intervalId = setInterval(load, 5000);
 
-    return () => { mounted = false; if (intervalId) clearInterval(intervalId); };
+    return () => { mounted = false; clearInterval(intervalId); };
   }, [orderId]);
 
   if (loading) {

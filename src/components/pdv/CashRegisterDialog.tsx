@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -156,7 +156,7 @@ export function CashRegisterDialog({ open, onOpenChange }: { open: boolean; onOp
   const [closingNotes, setClosingNotes] = useState("");
   const [closing, setClosing] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
@@ -174,9 +174,9 @@ export function CashRegisterDialog({ open, onOpenChange }: { open: boolean; onOp
     } catch {
       setLoadError("Não foi possível conferir o caixa. Nenhuma abertura ou fechamento será permitido até recarregar.");
     } finally { setLoading(false); }
-  };
+  }, [user?.id, store?.id]);
 
-  useEffect(() => { if (open) void load(); }, [open, user?.id, store?.id]);
+  useEffect(() => { if (open) void load(); }, [open, load]);
 
   const totals = useMemo(() => {
     const cashSales = sales.filter((s) => (s.payment_method || "").toLowerCase() === "cash")

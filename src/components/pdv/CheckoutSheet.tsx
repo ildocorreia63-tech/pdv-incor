@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { formatBRL, paymentLabels } from "@/lib/format";
-import { Banknote, CreditCard, QrCode, Ticket, UserPlus, X } from "lucide-react";
+import { Banknote, CreditCard, QrCode, Ticket, UserPlus, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -23,7 +23,7 @@ type Props = {
   onConfirmed: (receipt: import("@/lib/receipt").ReceiptData) => void;
 };
 
-const methodIcons: Record<Method, any> = {
+const methodIcons: Record<Method, LucideIcon> = {
   cash: Banknote,
   pix: QrCode,
   debit: CreditCard,
@@ -185,8 +185,8 @@ export const CheckoutSheet = ({ open, onOpenChange, cart, subtotal, onConfirmed 
         customerPhone: customer?.phone ?? null,
         notes: notes || null,
       });
-    } catch (err: any) {
-      toast.error(err.message ?? "Erro ao salvar venda");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Erro ao salvar venda");
     } finally {
       setSaving(false);
     }

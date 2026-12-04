@@ -1,11 +1,18 @@
 import { NavLink, useLocation } from "react-router-dom";
-import { Home, ShoppingCart, Users, Receipt, Package, Bell, FileBarChart, ChefHat } from "lucide-react";
+import { Home, ShoppingCart, Users, Receipt, Package, Bell, FileBarChart, ChefHat, type LucideIcon } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 
-const tabs = [
+type NavTab = {
+  to: string;
+  icon: LucideIcon;
+  label: string;
+  badge?: boolean;
+};
+
+const tabs: NavTab[] = [
   { to: "/", icon: Home, label: "Início" },
   { to: "/pdv", icon: ShoppingCart, label: "PDV" },
   { to: "/pedidos", icon: Bell, label: "Pedidos", badge: true },
@@ -37,13 +44,13 @@ export const BottomNav = () => {
   }, []);
 
   const items = [...tabs];
-  if (store?.memberRole === "owner") items.push({ to: "/equipe", icon: Users, label: "Equipe" } as any);
-  if (isAdmin) items.push({ to: "/admin", icon: Package, label: "Admin" } as any);
+  if (store?.memberRole === "owner") items.push({ to: "/equipe", icon: Users, label: "Equipe" });
+  if (isAdmin) items.push({ to: "/admin", icon: Package, label: "Admin" });
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-card/95 backdrop-blur-md shadow-retro">
       <ul className="grid" style={{ gridTemplateColumns: `repeat(${items.length}, 1fr)` }}>
-        {items.map(({ to, icon: Icon, label, badge }: any) => {
+        {items.map(({ to, icon: Icon, label, badge }: NavTab) => {
           const active = to === "/" ? loc.pathname === "/" : loc.pathname.startsWith(to);
           return (
             <li key={to}>

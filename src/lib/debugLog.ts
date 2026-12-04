@@ -82,5 +82,5 @@ export function logAsText(): string {
 
 // Expose to window so devs can inspect from the browser console.
 if (typeof window !== "undefined") {
-  (window as any).__debugLog = { get: getLog, clear: clearLog, text: logAsText };
+  (window as unknown as { __debugLog: { get: () => LogEntry[]; clear: () => void; text: () => string } }).__debugLog = { get: getLog, clear: clearLog, text: logAsText };
 }
