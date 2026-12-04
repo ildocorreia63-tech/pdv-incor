@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Bell, Search, Clock, CheckCircle2, ChefHat, Receipt, Bike, ShoppingBag, XCircle, Ban, Maximize2 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type Status = "pending_payment" | "pending" | "accepted" | "completed" | "rejected";
@@ -43,6 +44,7 @@ type Order = {
   subtotal: number;
   total: number;
   notes: string | null;
+  cancellation_reason: string | null;
   sale_id: string | null;
   created_at: string;
   items?: Item[];
@@ -53,7 +55,7 @@ type Order = {
 let audioCtx: AudioContext | null = null;
 const beep = (times = 3) => {
   try {
-    const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+    const Ctx = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return;
     audioCtx = audioCtx ?? new Ctx();
     if (audioCtx!.state === "suspended") audioCtx!.resume().catch(() => {});
@@ -81,7 +83,7 @@ const vibrate = () => {
 };
 
 
-const statusMeta: Record<Status, { label: string; color: string; icon: any }> = {
+const statusMeta: Record<Status, { label: string; color: string; icon: LucideIcon }> = {
   pending_payment: { label: "Aguard. PIX", color: "bg-amber-500/15 text-amber-700 border-amber-500/30", icon: Clock },
   pending: { label: "Novo pedido", color: "bg-red-500/15 text-red-700 border-red-500/40", icon: Bell },
   accepted: { label: "Em preparo", color: "bg-blue-500/15 text-blue-700 border-blue-500/40", icon: ChefHat },
@@ -120,19 +122,19 @@ export default function Cozinha() {
       .select("*")
       .gte("created_at", since)
       .order("created_at", { ascending: false });
-    const ords = ((data ?? []) as any[]).map((o) => ({
+    const ords: Order[] = (data ?? []).map((o) => ({
       ...o,
       delivery_fee: Number(o.delivery_fee),
       subtotal: Number(o.subtotal),
       total: Number(o.total),
-    })) as Order[];
+    }));
     if (ords.length) {
       const { data: items } = await supabase
         .from("online_order_items")
         .select("online_order_id, product_name, quantity, unit_price, subtotal")
         .in("online_order_id", ords.map((o) => o.id));
       const by = new Map<string, Item[]>();
-      (items ?? []).forEach((i: any) => {
+      (items ?? []).forEach((i) => {
         const arr = by.get(i.online_order_id) ?? [];
         arr.push({ ...i, quantity: Number(i.quantity), unit_price: Number(i.unit_price), subtotal: Number(i.subtotal) });
         by.set(i.online_order_id, arr);
@@ -177,7 +179,6 @@ export default function Cozinha() {
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "online_order_items" }, () => load())
       .subscribe();
     return () => { supabase.removeChannel(ch); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
 
@@ -305,7 +306,7 @@ export default function Cozinha() {
               className="shrink-0"
             >
               {f.label}
-              <Badge variant="secondary" className="ml-2">{(counts as any)[f.key]}</Badge>
+              <Badge variant="secondary" className="ml-2">{counts[f.key]}</Badge>
             </Button>
           ))}
         </div>
@@ -382,10 +383,10 @@ export default function Cozinha() {
                     <p className="mt-2 text-sm bg-muted/40 rounded p-2">📝 {o.notes}</p>
                   )}
 
-                  {o.status === "rejected" && (o as any).cancellation_reason && (
+                  {o.status === "rejected" && o.cancellation_reason && (
                     <p className="mt-2 text-sm bg-destructive/10 text-destructive rounded p-2">
                       <Ban className="inline h-4 w-4 mr-1" />
-                      Cancelado: {(o as any).cancellation_reason}
+                      Cancelado: {o.cancellation_reason}
                     </p>
                   )}
 

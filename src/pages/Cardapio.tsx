@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { getStoreClient } from "@/lib/storeClient";
 import logo from "@/assets/logo-1980.jpg";
@@ -62,6 +62,70 @@ type Settings = {
   show_whatsapp_link?: boolean | null; show_login_button?: boolean | null;
 };
 
+// Dados do checkout persistidos localmente.
+type CheckoutData = {
+  name: string; phone: string; cpf: string;
+  orderType: "delivery" | "pickup";
+  zoneId: string;
+  street: string; number: string; complement: string; reference: string;
+  notes: string;
+  paymentMethod: "cash" | "pix" | "credit" | "debit" | "card_delivery";
+  changeFor: string;
+};
+const defaultCheckout: CheckoutData = {
+  name: "", phone: "", cpf: "", orderType: "delivery", zoneId: "",
+  street: "", number: "", complement: "", reference: "",
+  notes: "", paymentMethod: "pix", changeFor: "",
+};
+
+// Resposta da edge function calc-delivery-fee.
+type KmQuote = {
+  distance_km: number; fee: number; tier_label: string | null; eta: string | null;
+  no_delivery?: boolean; error?: string; formatted_address?: string | null;
+};
+
+// Objeto JSON devolvido pela RPC get_online_order_status
+// (ver supabase/migrations/20261013160354_initial_schema_functions_views.sql).
+type OnlineOrderStatusRow = {
+  id: string;
+  status: string;
+  payment_confirmed_at: string | null;
+  cancellation_reason: string | null;
+  cancelled_at: string | null;
+  accepted_at: string | null;
+  sale_id: string | null;
+};
+
+// Corpo de erro JSON devolvido pelas edge functions do Asaas.
+type AsaasErrorBody = { error?: string; trace_id?: string };
+type AsaasPixResponse = AsaasErrorBody & {
+  payment_id: string;
+  qr_code: string;
+  payload: string;
+};
+type AsaasCardResponse = AsaasErrorBody & {
+  payment_id: string;
+  invoice_url: string;
+};
+
+/**
+ * Lê o corpo JSON de erro de uma Edge Function, quando a resposta HTTP está
+ * disponível no contexto do erro. Devolve null quando não há resposta ou o
+ * corpo não é JSON — nesses casos o chamador usa error.message.
+ * (Em @supabase/functions-js, FunctionsHttpError/FunctionsRelayError carregam
+ * a Response em `context`; o campo `context.response` não existe, então uma
+ * resposta ausente aqui apenas significa "sem corpo de erro legível".)
+ */
+const readFunctionErrorBody = async (err: unknown): Promise<AsaasErrorBody | null> => {
+  const response = (err as { context?: { response?: Response } } | null)?.context?.response;
+  if (!response) return null;
+  try {
+    return (await response.clone().json()) as AsaasErrorBody;
+  } catch {
+    return null;
+  }
+};
+
 export default function Cardapio({ storeSlug }: { storeSlug?: string } = {}) {
   // cardápio de uma loja específica (link /loja/:slug) ou da loja padrão
   const db = useMemo(() => (storeSlug ? getStoreClient(storeSlug) : supabase), [storeSlug]);
@@ -78,20 +142,6 @@ export default function Cardapio({ storeSlug }: { storeSlug?: string } = {}) {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
 
   // checkout fields (persisted as a single object)
-  type CheckoutData = {
-    name: string; phone: string; cpf: string;
-    orderType: "delivery" | "pickup";
-    zoneId: string;
-    street: string; number: string; complement: string; reference: string;
-    notes: string;
-    paymentMethod: "cash" | "pix" | "credit" | "debit" | "card_delivery";
-    changeFor: string;
-  };
-  const defaultCheckout: CheckoutData = {
-    name: "", phone: "", cpf: "", orderType: "delivery", zoneId: "",
-    street: "", number: "", complement: "", reference: "",
-    notes: "", paymentMethod: "pix", changeFor: "",
-  };
   const [checkout, setCheckout] = usePersistentState<CheckoutData>(CHECKOUT_KEY, defaultCheckout);
   const name = safeString(checkout?.name);
   const phone = safeString(checkout?.phone);
@@ -216,11 +266,13 @@ export default function Cardapio({ storeSlug }: { storeSlug?: string } = {}) {
       const [c, z, s] = await Promise.all([
         db.from("categories").select("id,name").order("sort_order"),
         db.from("delivery_zones").select("id,name,fee").eq("active", true).order("sort_order"),
-        db.from("public_store_settings" as any).select("store_name,whatsapp_number,welcome_message,menu_open,business_hours,banner_url,banner_enabled,logo_url,delivery_mode,store_address,delivery_km_tiers,min_order_value,show_min_order,rating,show_rating,show_whatsapp_link,show_login_button").maybeSingle(),
+        // A view public_store_settings não é aceita pelo cliente tipado; a RPC
+        // devolve exatamente as mesmas colunas (a view é um SELECT sobre ela).
+        db.rpc("get_public_store_settings"),
       ]);
       setCats(c.data ?? []);
       setZones((z.data ?? []).map((x) => ({ ...x, fee: Number(x.fee) })));
-      setSettings(s.data as unknown as Settings | null);
+      setSettings((s.data?.[0] ?? null) as unknown as Settings | null);
     })();
     loadProducts();
 
@@ -261,10 +313,7 @@ export default function Cardapio({ storeSlug }: { storeSlug?: string } = {}) {
   const totalQty = cart.reduce((s, x) => s + (x.unavailable ? 0 : x.qty), 0);
 
   const deliveryMode: "zones" | "km" = settings?.delivery_mode === "km" ? "km" : "zones";
-  const [kmQuote, setKmQuote] = useState<{
-    distance_km: number; fee: number; tier_label: string | null; eta: string | null;
-    no_delivery?: boolean; error?: string; formatted_address?: string | null;
-  } | null>(null);
+  const [kmQuote, setKmQuote] = useState<KmQuote | null>(null);
   const [kmLoading, setKmLoading] = useState(false);
 
   const selectedZone = zones.find((z) => z.id === zoneId);
@@ -282,21 +331,31 @@ export default function Cardapio({ storeSlug }: { storeSlug?: string } = {}) {
     setKmQuote(null);
     try {
       const address = `${street.trim()}, ${number.trim()}${complement.trim() ? " " + complement.trim() : ""}${reference.trim() ? " - " + reference.trim() : ""}, Brasil`;
-      const { data, error } = await db.functions.invoke("calc-delivery-fee", { body: { address, store_slug: storeSlug } });
+      const { data, error } = await db.functions.invoke<KmQuote>("calc-delivery-fee", { body: { address, store_slug: storeSlug } });
       if (error) {
-        const ctx: any = (error as any).context;
+        // O contexto de FunctionsHttpError/FunctionsRelayError é a Response.
+        const ctx = (error as { context?: unknown } | null)?.context;
         let details = error.message;
-        try { if (ctx?.text) details = await ctx.text(); } catch {}
+        try {
+          if (ctx instanceof Response) details = await ctx.text();
+        } catch {
+          // O corpo da resposta de erro não é texto legível — mantém error.message.
+        }
         throw new Error(details);
       }
-      setKmQuote(data as any);
-      if ((data as any)?.no_delivery) {
-        toast.error((data as any).error ?? "Fora da área de entrega");
+      setKmQuote(data);
+      if (data?.no_delivery) {
+        toast.error(data.error ?? "Fora da área de entrega");
+      } else if (!data) {
+        // Sem corpo na resposta: trata como falha para cair no catch abaixo,
+        // como acontecia ao ler as propriedades de um `data` nulo.
+        throw new Error("Resposta vazia ao calcular a taxa");
       } else {
-        toast.success(`Distância: ${(data as any).distance_km} km`);
+        toast.success(`Distância: ${data.distance_km} km`);
       }
-    } catch (e: any) {
-      toast.error("Não foi possível calcular a taxa: " + (e?.message ?? "erro"));
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : "erro";
+      toast.error("Não foi possível calcular a taxa: " + message);
     } finally {
       setKmLoading(false);
     }
@@ -323,6 +382,25 @@ export default function Cardapio({ storeSlug }: { storeSlug?: string } = {}) {
     a.click();
   };
 
+  // Estável (useCallback + dependências de módulo) para o polling abaixo não
+  // reiniciar o intervalo a cada render — só muda se a loja (db) trocar.
+  // Definido antes do polling porque o efeito o usa como dependência.
+  const finishAndReset = useCallback((orderNumber: number, orderId?: string) => {
+    setLastOrderNum(orderNumber);
+    if (orderId) setLastOrderId(orderId);
+    setConfirmOpen(true);
+    setPixOpen(false);
+    setCheckoutOpen(false);
+    setCartOpen(false);
+    setCart([]);
+    setCheckout(defaultCheckout);
+    clearPersistentState(CART_KEY);
+    clearPersistentState(CHECKOUT_KEY);
+    setPendingOrder(null); setPixPaid(false); setPixPayload(""); setPixQrDataUrl(""); setCardInvoiceUrl("");
+    // setCart/setCheckout são os setters do useState (estáveis) — incluídos
+    // apenas para satisfazer exhaustive-deps; não mudam a identidade do callback.
+  }, [setCart, setCheckout]);
+
   // Polling unificado: consulta o banco (via RPC segura) e, em paralelo, força
   // um refresh contra o Asaas para pedidos com cobrança online. Um único
   // intervalo evita duplicidade e condições de corrida.
@@ -345,7 +423,7 @@ export default function Cardapio({ storeSlug }: { storeSlug?: string } = {}) {
         // 2) lê o estado autoritativo do banco
         const { data } = await db.rpc("get_online_order_status", { _id: pendingOrder.id });
         if (cancelled || !data) return;
-        const row = data as any;
+        const row = data as unknown as OnlineOrderStatusRow;
 
         if (row.payment_confirmed_at) {
           logEvent(trace_id, scope, "paid", "Pagamento confirmado ✅");
@@ -373,8 +451,9 @@ export default function Cardapio({ storeSlug }: { storeSlug?: string } = {}) {
           });
           setPayFailReason(reason);
         }
-      } catch (e: any) {
-        logEvent(trace_id, scope, "tick", "Exceção no polling", "error", { message: e?.message });
+      } catch (e: unknown) {
+        const message = e instanceof Error ? e.message : undefined;
+        logEvent(trace_id, scope, "tick", "Exceção no polling", "error", { message });
       } finally {
         setPixChecking(false);
       }
@@ -382,7 +461,7 @@ export default function Cardapio({ storeSlug }: { storeSlug?: string } = {}) {
     tick();
     const id = setInterval(tick, 5000);
     return () => { cancelled = true; clearInterval(id); logEvent(trace_id, scope, "stop", "Polling encerrado"); };
-  }, [pixOpen, pendingOrder, pixPaid, currentTrace]);
+  }, [pixOpen, pendingOrder, pixPaid, currentTrace, db, finishAndReset]);
 
 
 
@@ -434,20 +513,6 @@ export default function Cardapio({ storeSlug }: { storeSlug?: string } = {}) {
     const wpp = onlyDigits(settings?.whatsapp_number);
     const url = wpp ? `https://wa.me/${wpp}?text=${msg}` : `https://wa.me/?text=${msg}`;
     window.open(url, "_blank");
-  };
-
-  const finishAndReset = (orderNumber: number, orderId?: string) => {
-    setLastOrderNum(orderNumber);
-    if (orderId) setLastOrderId(orderId);
-    setConfirmOpen(true);
-    setPixOpen(false);
-    setCheckoutOpen(false);
-    setCartOpen(false);
-    setCart([]);
-    setCheckout(defaultCheckout);
-    clearPersistentState(CART_KEY);
-    clearPersistentState(CHECKOUT_KEY);
-    setPendingOrder(null); setPixPaid(false); setPixPayload(""); setPixQrDataUrl(""); setCardInvoiceUrl("");
   };
 
   const submitOrder = async () => {
@@ -527,11 +592,11 @@ export default function Cardapio({ storeSlug }: { storeSlug?: string } = {}) {
         payment_change_for: changeForNum,
       };
       const { data: rpcData, error } = await db.rpc("create_online_order", {
-        _order: orderPayload as any,
-        _items: itemsPayload as any,
+        _order: orderPayload,
+        _items: itemsPayload,
       });
       if (error) {
-        logEvent(trace_id, scope, stage, "Falha ao criar pedido (RPC)", "error", { code: (error as any).code, message: error.message, details: (error as any).details, hint: (error as any).hint });
+        logEvent(trace_id, scope, stage, "Falha ao criar pedido (RPC)", "error", { code: error.code, message: error.message, details: error.details, hint: error.hint });
         throw error;
       }
       const order = rpcData as { id: string; order_number: number; items_count?: number };
@@ -544,19 +609,21 @@ export default function Cardapio({ storeSlug }: { storeSlug?: string } = {}) {
       if (paymentMethod === "pix") {
         stage = "asaas_create_pix";
         logEvent(trace_id, scope, stage, "Chamando edge function asaas-create-pix", "info", { order_id: order.id });
-        const { data: pix, error: pixErr } = await db.functions.invoke("asaas-create-pix", {
+        const { data: pix, error: pixErr } = await db.functions.invoke<AsaasPixResponse>("asaas-create-pix", {
           body: { order_id: order.id, trace_id, cpf: cpfDigits },
         });
 
         if (pixErr || pix?.error) {
-          let serverBody: any = pix;
-          if (pixErr && (pixErr as any).context?.response) {
-            try { serverBody = await (pixErr as any).context.response.clone().json(); } catch { /* ignore */ }
+          let serverBody: AsaasErrorBody | null = pix;
+          if (pixErr) {
+            const errorBody = await readFunctionErrorBody(pixErr);
+            if (errorBody) serverBody = errorBody;
           }
           const serverMsg = serverBody?.error || pixErr?.message || "Erro ao gerar PIX";
           logEvent(trace_id, scope, stage, "Falha ao gerar PIX", "error", { pixErr: pixErr?.message, serverMsg, serverBody, remote_trace: serverBody?.trace_id });
           throw new Error(serverMsg);
         }
+        if (!pix) throw new Error("Erro ao gerar PIX");
 
         logEvent(trace_id, scope, stage, "PIX gerado", "info", { payment_id: pix.payment_id, has_qr: !!pix.qr_code, remote_trace: pix.trace_id });
         setPayMode("pix");
@@ -571,18 +638,20 @@ export default function Cardapio({ storeSlug }: { storeSlug?: string } = {}) {
       } else if (paymentMethod === "credit" || paymentMethod === "debit") {
         stage = "asaas_create_card";
         logEvent(trace_id, scope, stage, "Chamando edge function asaas-create-card", "info", { order_id: order.id, kind: paymentMethod });
-        const { data: card, error: cardErr } = await db.functions.invoke("asaas-create-card", {
+        const { data: card, error: cardErr } = await db.functions.invoke<AsaasCardResponse>("asaas-create-card", {
           body: { order_id: order.id, kind: paymentMethod, trace_id, cpf: cpfDigits },
         });
         if (cardErr || card?.error) {
-          let serverBody: any = card;
-          if (cardErr && (cardErr as any).context?.response) {
-            try { serverBody = await (cardErr as any).context.response.clone().json(); } catch { /* ignore */ }
+          let serverBody: AsaasErrorBody | null = card;
+          if (cardErr) {
+            const errorBody = await readFunctionErrorBody(cardErr);
+            if (errorBody) serverBody = errorBody;
           }
           const serverMsg = serverBody?.error || cardErr?.message || "Erro ao gerar cobrança em cartão";
           logEvent(trace_id, scope, stage, "Falha ao gerar cobrança cartão", "error", { cardErr: cardErr?.message, serverMsg, serverBody, remote_trace: serverBody?.trace_id });
           throw new Error(serverMsg);
         }
+        if (!card) throw new Error("Erro ao gerar cobrança em cartão");
         logEvent(trace_id, scope, stage, "Cobrança cartão criada", "info", { payment_id: card.payment_id, remote_trace: card.trace_id });
         setPayMode("card");
         setCardInvoiceUrl(card.invoice_url);
@@ -598,9 +667,10 @@ export default function Cardapio({ storeSlug }: { storeSlug?: string } = {}) {
         sendWhatsapp(order.order_number, false);
         finishAndReset(order.order_number, order.id);
       }
-    } catch (err: any) {
-      logEvent(trace_id, scope, `${stage}:catch`, err?.message ?? "Erro desconhecido", "error", { name: err?.name, stack: err?.stack });
-      toast.error(err.message ?? "Erro ao enviar pedido", {
+    } catch (err: unknown) {
+      const errObj = err instanceof Error ? err : undefined;
+      logEvent(trace_id, scope, `${stage}:catch`, errObj?.message ?? "Erro desconhecido", "error", { name: errObj?.name, stack: errObj?.stack });
+      toast.error(errObj?.message ?? "Erro ao enviar pedido", {
         description: `Etapa: ${stage} · ${trace_id}`,
         action: { label: "Ver logs", onClick: () => setDebugOpen(true) },
       });
