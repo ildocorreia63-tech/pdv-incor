@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,23 @@ import { CSS } from "@dnd-kit/utilities";
 
 type Product = { id: string; name: string; description: string | null; price: number; category_id: string | null; active: boolean; image_url: string | null };
 type Category = { id: string; name: string; sort_order: number };
+type SimEvent = "PAYMENT_CONFIRMED" | "PAYMENT_REFUNDED" | "PAYMENT_OVERDUE" | "PAYMENT_RECEIVED";
+type ResetResult = { sales?: number; expenses?: number; orders?: number };
+type KmTier = { max_km: number; price: number; free_from: number; eta: string; no_delivery: boolean };
+
+const DEFAULT_KM_TIERS: KmTier[] = [
+  { max_km: 1, price: 4.99, free_from: 0, eta: "", no_delivery: false },
+  { max_km: 2, price: 6.99, free_from: 0, eta: "", no_delivery: false },
+  { max_km: 3, price: 7.99, free_from: 0, eta: "", no_delivery: false },
+  { max_km: 4, price: 8.99, free_from: 0, eta: "", no_delivery: false },
+  { max_km: 5, price: 11.99, free_from: 0, eta: "", no_delivery: false },
+];
+
+/** Narrows an unknown JSON value to a plain record; anything else becomes {}. */
+const asRecord = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 
 function SortableCategoryRow({ cat, count, onRemove }: { cat: Category & { items: Product[] }; count: number; onRemove: () => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: cat.id });
@@ -102,9 +119,9 @@ export default function Admin() {
     }
     setResetLoading(true);
     try {
-      const { data, error } = await supabase.rpc("reset_operational_data" as any, { _reset_stock: resetStock });
+      const { data, error } = await supabase.rpc("reset_operational_data", { _reset_stock: resetStock });
       if (error) throw error;
-      const r = (data ?? {}) as { sales?: number; expenses?: number; orders?: number };
+      const r = (data ?? {}) as ResetResult;
       toast.success(
         `Sistema zerado: ${r.sales ?? 0} venda(s), ${r.expenses ?? 0} despesa(s) e ${r.orders ?? 0} pedido(s) apagados`,
       );
@@ -117,8 +134,8 @@ export default function Admin() {
       setResetOpen(false);
       setResetConfirm("");
       setResetStock(false);
-    } catch (e: any) {
-      toast.error(e?.message ?? "Não foi possível zerar os dados");
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível zerar os dados");
     } finally {
       setResetLoading(false);
     }
@@ -128,9 +145,9 @@ export default function Admin() {
   // Simulador de webhook Asaas
   const [simOpen, setSimOpen] = useState(false);
   const [simOrderId, setSimOrderId] = useState("");
-  const [simEvent, setSimEvent] = useState<"PAYMENT_CONFIRMED" | "PAYMENT_REFUNDED" | "PAYMENT_OVERDUE" | "PAYMENT_RECEIVED">("PAYMENT_CONFIRMED");
+  const [simEvent, setSimEvent] = useState<SimEvent>("PAYMENT_CONFIRMED");
   const [simLoading, setSimLoading] = useState(false);
-  const [simResult, setSimResult] = useState<any>(null);
+  const [simResult, setSimResult] = useState<unknown>(null);
   const [recentOrders, setRecentOrders] = useState<{ id: string; order_number: number; status: string; customer_name: string }[]>([]);
 
   const loadRecentOrders = async () => {
@@ -139,7 +156,7 @@ export default function Admin() {
       .select("id, order_number, status, customer_name")
       .order("created_at", { ascending: false })
       .limit(20);
-    setRecentOrders((data ?? []) as any);
+    setRecentOrders(data ?? []);
   };
 
   const runSimulation = async () => {
@@ -153,9 +170,10 @@ export default function Admin() {
       if (error) throw error;
       setSimResult(data);
       toast.success(`Evento ${simEvent} simulado`);
-    } catch (e: any) {
-      toast.error("Falha: " + (e?.message ?? "erro"));
-      setSimResult({ error: e?.message });
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : undefined;
+      toast.error("Falha: " + (message ?? "erro"));
+      setSimResult({ error: message });
     } finally {
       setSimLoading(false);
     }
@@ -200,14 +218,6 @@ export default function Admin() {
   const [settingsId, setSettingsId] = useState<string | null>(null);
 
   // Delivery mode (zones | km)
-  type KmTier = { max_km: number; price: number; free_from: number; eta: string; no_delivery: boolean };
-  const DEFAULT_KM_TIERS: KmTier[] = [
-    { max_km: 1, price: 4.99, free_from: 0, eta: "", no_delivery: false },
-    { max_km: 2, price: 6.99, free_from: 0, eta: "", no_delivery: false },
-    { max_km: 3, price: 7.99, free_from: 0, eta: "", no_delivery: false },
-    { max_km: 4, price: 8.99, free_from: 0, eta: "", no_delivery: false },
-    { max_km: 5, price: 11.99, free_from: 0, eta: "", no_delivery: false },
-  ];
   const [minOrderValue, setMinOrderValue] = useState("0");
   const [showMinOrder, setShowMinOrder] = useState(true);
   const [rating, setRating] = useState("5.0");
@@ -218,7 +228,7 @@ export default function Admin() {
   const [storeAddress, setStoreAddress] = useState("");
   const [kmTiers, setKmTiers] = useState<KmTier[]>(DEFAULT_KM_TIERS);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     const [{ data: p }, { data: c }, { data: z }, { data: s }] = await Promise.all([
       supabase.from("products").select("*").order("name"),
       supabase.from("categories").select("*").order("sort_order"),
@@ -227,41 +237,43 @@ export default function Admin() {
     ]);
     setProducts((p ?? []).map((x) => ({ ...x, price: Number(x.price) })));
     setCats((c ?? []) as Category[]);
-    setZones((z ?? []).map((x: any) => ({ id: x.id, name: x.name, fee: Number(x.fee), active: x.active })));
+    setZones((z ?? []).map((x) => ({ id: x.id, name: x.name, fee: Number(x.fee), active: x.active })));
     if (s) {
-      const sx = s as any;
-      setSettingsId(sx.id);
-      setStoreName(sx.store_name ?? "");
-      setWhatsapp(sx.whatsapp_number ?? "");
-      setWelcome(sx.welcome_message ?? "");
-      setMenuOpen(sx.menu_open);
-      setPixKey(sx.pix_key ?? "");
-      setPixReceiver(sx.pix_receiver_name ?? "");
-      setPixCity(sx.pix_city ?? "");
-      setHours({ ...DEFAULT_HOURS, ...(sx.business_hours ?? {}) });
-      setBannerUrl(sx.banner_url ?? null);
-      setLogoUrl(sx.logo_url ?? null);
-      setBannerEnabled(sx.banner_enabled ?? true);
-      setMinOrderValue(String(Number(sx.min_order_value ?? 0)));
-      setShowMinOrder(sx.show_min_order ?? true);
-      setRating(String(Number(sx.rating ?? 5)));
-      setShowRating(sx.show_rating ?? true);
-      setShowWhatsappLink(sx.show_whatsapp_link ?? true);
-      setShowLoginButton(sx.show_login_button ?? true);
-      setDeliveryMode((sx.delivery_mode as "zones" | "km") ?? "zones");
-      setStoreAddress(sx.store_address ?? "");
-      const tiersRaw = Array.isArray(sx.delivery_km_tiers) ? sx.delivery_km_tiers : [];
-      setKmTiers(tiersRaw.length > 0 ? tiersRaw.map((t: any) => ({
-        max_km: Number(t.max_km) || 0,
-        price: Number(t.price) || 0,
-        free_from: Number(t.free_from) || 0,
-        eta: String(t.eta ?? ""),
-        no_delivery: !!t.no_delivery,
-      })) : DEFAULT_KM_TIERS);
+      setSettingsId(s.id);
+      setStoreName(s.store_name ?? "");
+      setWhatsapp(s.whatsapp_number ?? "");
+      setWelcome(s.welcome_message ?? "");
+      setMenuOpen(s.menu_open);
+      setPixKey(s.pix_key ?? "");
+      setPixReceiver(s.pix_receiver_name ?? "");
+      setPixCity(s.pix_city ?? "");
+      setHours({ ...DEFAULT_HOURS, ...(asRecord(s.business_hours) as Partial<BusinessHours>) });
+      setBannerUrl(s.banner_url ?? null);
+      setLogoUrl(s.logo_url ?? null);
+      setBannerEnabled(s.banner_enabled ?? true);
+      setMinOrderValue(String(Number(s.min_order_value ?? 0)));
+      setShowMinOrder(s.show_min_order ?? true);
+      setRating(String(Number(s.rating ?? 5)));
+      setShowRating(s.show_rating ?? true);
+      setShowWhatsappLink(s.show_whatsapp_link ?? true);
+      setShowLoginButton(s.show_login_button ?? true);
+      setDeliveryMode((s.delivery_mode as "zones" | "km") ?? "zones");
+      setStoreAddress(s.store_address ?? "");
+      const tiersRaw = Array.isArray(s.delivery_km_tiers) ? s.delivery_km_tiers : [];
+      setKmTiers(tiersRaw.length > 0 ? tiersRaw.map((t) => {
+        const tier = asRecord(t);
+        return {
+          max_km: Number(tier.max_km) || 0,
+          price: Number(tier.price) || 0,
+          free_from: Number(tier.free_from) || 0,
+          eta: String(tier.eta ?? ""),
+          no_delivery: !!tier.no_delivery,
+        };
+      }) : DEFAULT_KM_TIERS);
     }
-  };
+  }, [store?.id]);
 
-  useEffect(() => { if (store?.id) load(); }, [store?.id]);
+  useEffect(() => { if (store?.id) load(); }, [load, store?.id]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -316,8 +328,8 @@ export default function Admin() {
       const { data } = supabase.storage.from("product-images").getPublicUrl(path);
       setImageUrl(data.publicUrl);
       toast.success("Imagem carregada");
-    } catch (err: any) {
-      toast.error(err.message ?? "Erro ao enviar imagem");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Erro ao enviar imagem");
     } finally {
       setUploading(false);
     }
@@ -402,7 +414,7 @@ export default function Admin() {
     if (deliveryMode === "km") {
       if (!storeAddress.trim()) return toast.error("Informe o endereço da loja para calcular por KM");
       const { data: current } = await supabase.from("store_settings").select("store_address").eq("id", settingsId).maybeSingle();
-      if ((current as any)?.store_address !== storeAddress.trim()) {
+      if (current?.store_address !== storeAddress.trim()) {
         clearLatLng = { store_lat: null, store_lng: null };
       }
     }
@@ -439,7 +451,7 @@ export default function Admin() {
       show_whatsapp_link: showWhatsappLink,
       show_login_button: showLoginButton,
       ...clearLatLng,
-    } as any).eq("id", settingsId).select("id");
+    }).eq("id", settingsId).select("id");
     if (error) return toast.error(error.message);
     if (!saved?.length) return toast.error("Sem permissão para salvar as configurações desta loja.");
     toast.success("Configurações salvas");
@@ -459,11 +471,11 @@ export default function Admin() {
       const { data } = supabase.storage.from("product-images").getPublicUrl(path);
       setBannerUrl(data.publicUrl);
       if (settingsId) {
-        await supabase.from("store_settings").update({ banner_url: data.publicUrl } as any).eq("id", settingsId);
+        await supabase.from("store_settings").update({ banner_url: data.publicUrl }).eq("id", settingsId);
       }
       toast.success("Banner atualizado");
-    } catch (err: any) {
-      toast.error(err.message ?? "Erro ao enviar banner");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Erro ao enviar banner");
     } finally {
       setBannerUploading(false);
     }
@@ -473,7 +485,7 @@ export default function Admin() {
     if (!confirm("Remover banner?")) return;
     setBannerUrl(null);
     if (settingsId) {
-      await supabase.from("store_settings").update({ banner_url: null } as any).eq("id", settingsId);
+      await supabase.from("store_settings").update({ banner_url: null }).eq("id", settingsId);
     }
     toast.success("Banner removido");
   };
@@ -495,13 +507,13 @@ export default function Admin() {
       const { data } = supabase.storage.from("product-images").getPublicUrl(path);
       setLogoUrl(data.publicUrl);
       if (settingsId) {
-        const { error } = await supabase.from("store_settings").update({ logo_url: data.publicUrl } as any).eq("id", settingsId);
+        const { error } = await supabase.from("store_settings").update({ logo_url: data.publicUrl }).eq("id", settingsId);
         if (error) throw error;
       }
       toast.success("Logo atualizado");
 
-    } catch (err: any) {
-      toast.error(err?.message ?? "Erro ao enviar logo");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Erro ao enviar logo");
     } finally {
       setLogoUploading(false);
     }
@@ -511,7 +523,7 @@ export default function Admin() {
     if (!confirm("Voltar para o logo padrão?")) return;
     setLogoUrl(null);
     if (settingsId) {
-      await supabase.from("store_settings").update({ logo_url: null } as any).eq("id", settingsId);
+      await supabase.from("store_settings").update({ logo_url: null }).eq("id", settingsId);
     }
     toast.success("Logo padrão restaurado");
   };
@@ -1143,7 +1155,7 @@ export default function Admin() {
               <select
                 className="mt-1 w-full h-9 rounded-md border border-input bg-background px-2 text-sm"
                 value={simEvent}
-                onChange={(e) => setSimEvent(e.target.value as any)}
+                onChange={(e) => setSimEvent(e.target.value as SimEvent)}
               >
                 <option value="PAYMENT_CONFIRMED">PAYMENT_CONFIRMED (pago)</option>
                 <option value="PAYMENT_RECEIVED">PAYMENT_RECEIVED (recebido)</option>
