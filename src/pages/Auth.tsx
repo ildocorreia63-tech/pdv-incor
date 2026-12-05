@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { requestedRoute } from "@/lib/authRedirect";
 import { supabase } from "@/integrations/supabase/client";
@@ -148,6 +148,9 @@ export default function Auth() {
             </TabsContent>
           </Tabs>
         </Card>
+        <Button asChild variant="outline" className="mt-4 w-full">
+          <Link to="/planos">Ver planos e teste grátis</Link>
+        </Button>
       </div>
     </div>
   );

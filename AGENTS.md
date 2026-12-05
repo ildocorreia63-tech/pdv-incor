@@ -1,4 +1,5 @@
 - Auth uses the app-owned client with its own project-scoped browser storage key; never restore sessions from another backend into it.
+- Login links to the existing public plans route without changing authentication or private-route guards, so visitors can explore plans without gaining internal access.
 - Vite and Vitest redirect the generated client import to the app-owned validated backend client; generated files remain untouched and the client only accepts the Lovable Cloud backend host pinned in backendConfig.ts; any other address blocks database access before loading the app.
 - Multi-loja: toda tabela operacional tem `store_id` (default `current_store_id()`) e uma política RESTRICTIVE `is_store_member(store_id)`; novas tabelas devem seguir o mesmo padrão — garante isolamento entre lojas sem reescrever as políticas antigas.
 - Lojas são criadas só pela RPC `create_store` (valida link, cria membro dono e configurações) — evita inserts diretos inconsistentes.
